@@ -1,0 +1,20 @@
+# multi-line string concatenation under a single ':'
+: "Hello, "
+"OSIM!\n"
+stdout()
+
+: "Strings can be split "
+"across lines "
+"and joined.\n"
+stdout()
+
+char letter = 'A'
+: letter
+stdout()
+: "\n"
+stdout()
+
+: "X="
+: 7
+: "\n"
+stdout()

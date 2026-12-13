@@ -1,0 +1,47 @@
+byte+ buffer[16]
+buffer[0] = (byte+) 0x41
+buffer[1] = (byte+) 0x42
+: (char) buffer[0]
+stdout()
+: (char) buffer[1]
+stdout()
+: "\n"
+stdout()
+
+int a = 123
+ptr p = @a
+int copy = ->p
+: copy
+stdout()
+: "\n"
+stdout()
+
+enum Game_State {
+    START,
+    LOADING -> 3,
+    GAME_OVER
+}
+: GAME_OVER
+stdout()
+: "\n"
+stdout()
+
+my_group {"Hello", 30, 3.14}
+: my_group[0]
+stdout()
+: " "
+stdout()
+: my_group[1]
+stdout()
+: "\n"
+stdout()
+
+: {int+, {string, Game_State}}
+map Enemy_Table {
+    0 -> {"Goblin", START},
+    2 -> {"Boss", GAME_OVER}
+}
+: Enemy_Table[2][0]
+stdout()
+: "\n"
+stdout()

@@ -1,0 +1,107 @@
+struct Process {
+    int pid
+    ptr stack
+    byte+ state
+}
+Process p1 = {1, (ptr) 0x90000, (byte+) 1}
+p1.pid = 2
+: p1.pid
+stdout()
+: " "
+stdout()
+: (int) p1.state
+stdout()
+: " size="
+stdout()
+: Process
+sizeof()
+long+ psize = got
+: psize
+stdout()
+: "\n"
+stdout()
+
+Process p2 = p1
+p2.pid = 9
+: p1.pid
+stdout()
+: " "
+stdout()
+: p2.pid
+stdout()
+: "\n"
+stdout()
+
+ro int LIMIT = 42
+: LIMIT
+stdout()
+: "\n"
+stdout()
+
+ro double PI = 3.14159
+: (int) PI
+stdout()
+: "\n"
+stdout()
+
+ro string BANNER = "static ro"
+: BANNER
+stdout()
+: "\n"
+stdout()
+
+ro ptr vga
+vga = (ptr) 0xB8000
+: (long) vga
+stdout()
+: "\n"
+stdout()
+
+enum Game_State {
+    START,
+    LOADING -> 3,
+    GAME_OVER
+}
+: GAME_OVER
+stdout()
+: "\n"
+stdout()
+: Game_State
+sizeof()
+: got
+stdout()
+: "\n"
+stdout()
+
+Process pseq[2]
+pseq[0].pid = 10
+pseq[1].pid = 20
+: pseq
+foreach {
+    : it.pid
+    stdout()
+    : " "
+    stdout()
+}
+: "\n"
+stdout()
+
+my_group {"Hello", 30, 3.14}
+: my_group[0]
+stdout()
+: " "
+stdout()
+: my_group[1]
+stdout()
+: "\n"
+stdout()
+
+: {int+, {string, Game_State}}
+map Enemy_Table {
+    0 -> {"Goblin", START},
+    2 -> {"Boss", GAME_OVER}
+}
+: Enemy_Table[2][0]
+stdout()
+: "\n"
+stdout()

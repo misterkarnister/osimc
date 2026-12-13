@@ -1,0 +1,35 @@
+int a = 6
+int b = 3
+: a & b : " " : a | b : " " : a ^ b : " " : a << b : " " : a >> 1 : " " : ~a : "\n"
+stdout()
+
+byte+ u = 250
+: u : "\n"
+stdout()
+
+short neg = -4
+: neg : "\n"
+stdout()
+
+: 7 / 2 : " " : 7 % 2 : " " : -7 / 2 : " " : -7 % 2 : "\n"
+stdout()
+
+float f = 2.5
+double d = 1.25
+: (int) (f * 2.0) : " " : (int) (d + 0.75) : "\n"
+stdout()
+
+bits mask = `1010`
+bool ok = true
+: mask : " " : ok : "\n"
+stdout()
+
+: 5 == 5 && 3 < 4
+stdout()
+: "\n"
+stdout()
+
+ultra uu = 123
+long l = -9
+: uu : " " : l : "\n"
+stdout()

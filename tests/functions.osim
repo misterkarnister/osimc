@@ -1,0 +1,57 @@
+: "func_part.osim"
+include
+
+symbol add {
+    : int a
+    : int b
+    int add() {
+        : a + b
+        return
+    },
+    : float a
+    : float b
+    float add() {
+        : a + b
+        return
+    }
+}
+
+: 5
+: 10
+add()
+int result = got
+: "int add="
+stdout()
+: result
+stdout()
+: "\n"
+stdout()
+
+: 2.5
+: 4.0
+add()
+float fresult = got
+: "float add="
+stdout()
+: (int) fresult
+stdout()
+: "\n"
+stdout()
+
+: 7
+triple()
+long t = got
+: "included triple="
+stdout()
+: t
+stdout()
+: "\n"
+stdout()
+
+: 3
+: 4
+add()
+: got
+stdout()
+: "\n"
+stdout()

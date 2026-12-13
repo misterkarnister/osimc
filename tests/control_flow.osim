@@ -1,0 +1,205 @@
+int a = 15
+: a > 10
+if {
+    : "if: big\n"
+    stdout()
+}
+: a == 10
+elif {
+    : "if: ten\n"
+    stdout()
+}
+else {
+    : "if: small\n"
+    stdout()
+}
+
+enum State {
+    START,
+    DONE -> 3
+}
+: DONE
+switch {
+    START -> {
+        : "switch: start\n"
+        stdout()
+    },
+    DONE -> {
+        : "switch: done\n"
+        stdout()
+    }
+} else {
+    : "switch: other\n"
+    stdout()
+}
+
+int calc = 5
+calc += 3
+calc -= 2
+calc *= 4
+calc /= 3
+calc %= 3
+: "calc: "
+stdout()
+: calc
+stdout()
+: "\n"
+stdout()
+
+int i = 0
+: i < 3
+while {
+    : i
+    stdout()
+    : " "
+    stdout()
+    i += 1
+} else {
+    : "never\n"
+    stdout()
+}
+: "\n"
+stdout()
+
+: {int j = 0, j < 3, j += 1}
+for {
+    : j
+    stdout()
+    : " "
+    stdout()
+} else {
+    : "never\n"
+    stdout()
+}
+: "\n"
+stdout()
+
+nums {1, 2, 3}
+: "group: "
+stdout()
+: nums
+foreach {
+    : it
+    stdout()
+    : " "
+    stdout()
+}
+: "\n"
+stdout()
+
+int arr[3]
+arr[0] = 4
+arr[1] = 5
+arr[2] = 6
+: "array: "
+stdout()
+: arr
+foreach {
+    : it
+    stdout()
+    : " "
+    stdout()
+}
+: "\n"
+stdout()
+
+: "string: abc\n"
+stdout()
+
+: "string$: "
+stdout()
+: (string$) "xyz"
+foreach {
+    : it
+    stdout()
+}
+: "\n"
+stdout()
+
+: {(int) 0, 0}
+foreach {
+    : "bad\n"
+    stdout()
+} else {
+    : "range-empty\n"
+    stdout()
+}
+
+: 12
+alloc$()
+ptr$ heap = got
+ptr hp = (ptr) heap
+->hp = (int) 10
+hp += 4
+->hp = (int) 20
+hp += 4
+->hp = (int) 30
+: "range: "
+stdout()
+: {(int) heap, 3}
+foreach {
+    : it
+    stdout()
+    : " "
+    stdout()
+}
+: "\n"
+stdout()
+: heap
+free$()
+
+int k = 0
+: "break/continue: "
+stdout()
+: k < 6
+while {
+    k += 1
+    : k == 2
+    if {
+        continue
+    }
+    : k == 5
+    if {
+        break
+    }
+    : k
+    stdout()
+    : " "
+    stdout()
+}
+: "\n"
+stdout()
+
+int n = 10
+: n < 0
+while {
+    : "bad\n"
+    stdout()
+} else {
+    : "while-empty\n"
+    stdout()
+}
+
+: {int z = 0, z < 0, z += 1}
+for {
+    : "bad\n"
+    stdout()
+} else {
+    : "for-empty\n"
+    stdout()
+}
+
+empty_group {}
+: empty_group
+foreach {
+    : "bad\n"
+    stdout()
+} else {
+    : "foreach-empty\n"
+    stdout()
+}
+
+asm {
+    "nop"
+    "mov rax, rax"
+}

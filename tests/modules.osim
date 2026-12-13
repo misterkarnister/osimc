@@ -1,0 +1,4 @@
+: "module_part.osim"
+include
+: " included\n"
+stdout()

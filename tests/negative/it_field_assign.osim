@@ -1,0 +1,6 @@
+struct P { int x }
+P ps[1]
+: ps
+foreach {
+    it.x = 5
+}

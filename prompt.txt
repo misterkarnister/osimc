@@ -1,0 +1,290 @@
+Build a working compiler `osimc` from scratch in C (C11 standard, zero external libraries) for my custom programming language **OSIM** (file extension `.osim`). The compiler must translate `.osim` source files into **x86_64 NASM** assembly (Intel syntax) and assemble/link them into native **Linux x86_64 ELF64** executables using direct Linux syscalls (`-nostdlib`, no libc dependency).
+
+### 1. Project Structure & CLI
+Create a clean project layout:
+- `Makefile` — compiles with `gcc -Wall -Wextra -std=c11 -O2` into `./osimc`.
+- `src/lexer.h`, `src/lexer.c` — zero-copy slice-based lexer (`start`, `length`, `line`) supporting all keywords (`ro`, `struct`, `enum`, `map`, `symbol`, `return`, `if`, `elif`, `else`, `while`, `for`, `foreach`, `switch`, `asm`, `include`, `break`, `continue`, `got`, `it`, `true`, `false`), built-in types, type modifiers (`+`, `$`), literals (`int`, `0x...` hex, `float`, `char`, `string`, `bool`, bitstreams `` `10110` ``), single- and multi-character operators (`=`, `+=`, `-=`, `*=`, `/=`, `%=`, `.`, `@`, `:`, `->`, `<<`, `>>`, `==`, `!=`, `<=`, `>=`, `&&`, `||`, etc.), `#` end-of-line comments, and explicit `NEWLINE` tokens.
+- `src/ast.h`, `src/parser.h`, `src/parser.c` — recursive descent parser producing an AST, handling adjacent string literal concatenation under a single `:`, function overloading inside `symbol` blocks, `struct`/`enum`/`map` definitions, compound assignments, and file inclusion via `: "file.osim"` + `include`.
+- `src/symtab.h`, `src/symtab.c` — symbol table, function overload resolution by argument types, type/value tracking for `got`, `ro` single-assignment enforcement (blocking re-assignment and compound assignment `+=`, `-=`, `*=`, `/=`, `%=` on initialized `ro` variables), Zone 1 vs Zone 2 pointer safety checks, struct field offset calculation, and deterministic linear memory layout for global variables (`.data`/`.bss`/`.rodata`) and local variables (`rbp`-relative stack frame).
+- `src/codegen.h`, `src/codegen.c` — x86_64 NASM code generator.
+- `src/main.c` — CLI interface: `./osimc input.osim -o output` (emits `output.asm`, invokes `nasm -f elf64` and `ld`, and keeps the `.asm` file when `--emit-asm` is passed).
+- `tests/` — test suite of `.osim` programs verifying every language feature.
+
+### 2. Linux x86_64 Runtime & Dual-Zone Memory Requirements
+- Entry point is `_start`. Top-level statements execute linearly from top to bottom, ending with a clean `sys_exit` syscall (`mov rax, 60; xor rdi, rdi; syscall`).
+- Pointer size (`ptr`, `ptr$`, `string`, `string$`) on x86_64 is **8 bytes**.
+- **Two-Zone Memory Architecture**:
+  - **Zone 1 (Static + LIFO Stack)**: Global variables are allocated linearly in exact declaration order; function-local variables reside on the `rbp`-relative call stack and are reclaimed on `return`.
+  - **Zone 2 (Dynamic Heap)**: Managed manually via `alloc$()` and `free$()`. Types and functions operating on Zone 2 carry the `$` suffix (`ptr$`, `string$`, `alloc$()`, `free$()`). Implement the runtime heap allocator using Linux `sys_mmap` (or `sys_brk`) backed by a block-header free list supporting **block splitting** (leaving remainder bytes for smaller future allocations) and **coalescing** adjacent free blocks.
+- **Built-in Symbol `got`**: Stores both the return value and the inherited data type of the most recently called function (backed by `.bss` storage and `rax`/`xmm0`), enabling `int result = got` or `: got` immediately after a call.
+- **Built-in Functions**:
+  - `stdout()` — writes argument to stdout using Linux `sys_write` (`rax=1, rdi=1`). Supports `string`, `string$`, `char`, and all integer types (`byte`, `short`, `int`, `long` and their unsigned `+` variants converted to decimal ASCII).
+  - `sizeof()` — accepts a type name (including `struct` names) or variable via `:` and stores its byte size as `long+` in `got`.
+  - `alloc$()` — accepts a byte size (`long+`) via `:`, allocates a Zone 2 heap block, and stores `ptr$` in `got` (or `(ptr$) 0` on failure).
+  - `free$()` — accepts a Zone 2 pointer (`ptr$` or `string$`) via `:` and frees the block (`void` return). **Compile-time rule**: passing a Zone 1 `ptr` or `string` to `free$()` must produce a compile-time type error.
+
+### 3. Complete OSIM Language Specification (v1.11)
+
+#### A. General Syntax & File Inclusion
+- Source files use the `.osim` extension and are parsed and executed linearly from top to bottom (one operation per line).
+- Comments start with `#` and run until the end of the line.
+- File inclusion uses `:` followed by the `include` keyword (supports string concatenation and multiple files):
+  ```osim
+  : "module.osim"
+  include
+- Curly braces { ... } denote a GROUP (of values, statements, struct fields, function overloads, enum/map/switch entries, or asm instructions).
+
+B. Data Types, ro Constants, Pointers & Arrays
+
+Integer types with a + suffix are unsigned:
+
+    void — 0 bytes (function return type only)
+
+    byte / byte+ — 1 byte (signed / unsigned)
+
+    short / short+ — 2 bytes (signed / unsigned)
+
+    int / int+ — 4 bytes (signed / unsigned)
+
+    long / long+ — 8 bytes (signed / unsigned)
+
+    ultra / ultra+ — 16 bytes (signed / unsigned)
+
+    float — 4 bytes, double — 8 bytes
+
+    char — 1 byte, bool — 1 byte (true / false)
+
+    bits — bitstream literal (e.g., `10110`, evaluated as an integer bitmask)
+
+    ptr — 8 bytes (Zone 1 or hardware memory address)
+
+    ptr$ — 8 bytes (Zone 2 dynamic heap address; requires free$())
+
+    string — 8 bytes (ptr to a null-terminated \0 string in Zone 1)
+
+    string$ — 8 bytes (ptr$ to a null-terminated \0 string in Zone 2)
+
+    enum — 4 bytes (underlying int)
+
+Single-Assignment Read-Only Constants (ro):
+
+    Prefixing a type with ro marks the variable as read-only after its first assignment.
+
+    Can be initialized immediately at declaration (placed in .rodata if given a constant literal) or declared uninitialized and assigned once later. Any subsequent write or compound assignment (+=, -=, etc.) to an initialized ro variable must trigger a compile-time error:
+    Fragment kodu
+
+    ro double PI = 3.14159
+    ro ptr vga_addr
+    vga_addr = (ptr) 0xB8000     # allowed (first assignment)
+    # vga_addr = (ptr) 0x0       # COMPILE ERROR
+
+Fixed-size arrays, pointers, and casts:
+
+    byte+ buffer[512] — reserves 512 contiguous bytes; read/write elements via buffer[i].
+
+    @var — address-of operator (always returns Zone 1 ptr).
+
+    ->ptr_var — dereference operator: read (int x = ->p) or write (->p = (short+) 0x0F41).
+
+    (type) expr — explicit type cast controlling operation width, signedness, and zone.
+
+C. Literals, Groups, struct, enum, and map
+
+    Literals: 30 (defaults to short), 0x10 (hex), 3.14 (defaults to float), 'a', "text", `10110`.
+
+    Anonymous groups: {30, 3.14} ({30} evaluates to 30).
+
+    Named groups (identifier placed before {):
+    Fragment kodu
+
+    my_group {"Hello", 30, 3.14}
+    short num = my_group[1]    # 30
+
+    Structures (struct): contiguous field layout in memory (no methods), initialized with { ... }, fields accessed with .:
+    Fragment kodu
+
+    struct Process {
+        int pid
+        ptr stack
+        byte+ state
+    }
+    Process p1 = {1, (ptr) 0x90000, (byte+) 1}
+    p1.pid = 2
+
+    enum (auto-incremented from 0 unless overridden with ->):
+    Fragment kodu
+
+    enum Game_State {
+        START,
+        LOADING -> 3,
+        GAME_OVER
+    }
+
+    map (static key-value lookup table):
+    Fragment kodu
+
+    : {int+, {string, Game_State}}
+    map Enemy_Table {
+        0 -> {"Goblin", START},
+        2 -> {"Boss", GAME_OVER}
+    }
+    string name = Enemy_Table[2][0]
+
+D. Calling & Defining Functions (symbol + got)
+
+    Arguments precede the function call and are prefixed with :. Adjacent string literals under a single : are automatically concatenated:
+    Fragment kodu
+
+    : "Hello, "
+    "World\n"
+    stdout()
+
+    Functions are declared as overload groups under symbol:
+    Fragment kodu
+
+    symbol add {
+        : int a
+        : int b
+        int add() {
+            : a + b
+            return
+        },
+        : float a
+        : float b
+        float add() {
+            : a + b
+            return
+        }
+    }
+
+    Retrieving return values and chaining got:
+    Fragment kodu
+
+    : Process
+    sizeof()
+    : got
+    alloc$()
+    ptr$ dyn_proc = got
+
+    : dyn_proc
+    free$()
+
+E. Inline Assembly (asm)
+
+String lines inside an asm { ... } group are emitted verbatim into the generated .asm output:
+Fragment kodu
+
+asm {
+    "nop"
+    "mov rax, rax"
+}
+
+F. Operators
+
+    Assignment & Compound Assignment: =  +=  -=  *=  /=  %=
+
+        Compound assignment a op= b evaluates the lvalue address a once, computes a op b, and stores the result back into a.
+
+        Forbidden on ro variables (even on first assignment).
+
+        Support += and -= on ptr and ptr$ for byte-offset pointer arithmetic.
+
+    Arithmetic: +  -  *  /  %
+
+    Comparison: ==  !=  <  >  <=  >=
+
+    Logical: &&  ||  !
+
+    Bitwise: &  |  ^  ~  <<  >>
+
+    Memory / Access: @, ->, [], ., (type)
+
+G. Control Flow
+
+    if / elif / else:
+    Fragment kodu
+
+    : a > 10
+    if {
+        # ...
+    }
+    : a == 10
+    elif {
+        # ...
+    }
+    else {
+        # ...
+    }
+
+    switch / else:
+    Fragment kodu
+
+    : current_state
+    switch {
+        START -> {
+            # ...
+        },
+        GAME_OVER -> {
+            # ...
+        }
+    } else {
+        # default branch
+    }
+
+    Loops while, for, foreach (all support break, continue, and an optional else block that executes ONLY if the loop ran 0 iterations):
+    Fragment kodu
+
+    : counter < 10
+    while {
+        counter += 1
+    } else {
+        # executes when 0 iterations occurred
+    }
+
+    : {int i = 0, i < 10, i += 1}
+    for {
+        # loop body
+    } else {
+        # executes when 0 iterations occurred
+    }
+
+    foreach (binds current element to read-only it) supports 4 iterable forms:
+
+        Named/anonymous groups (: my_group)
+
+        Compile-time sized arrays (: arr for T arr[N], it has type T)
+
+        Null-terminated strings (: text for string and string$, it has type char)
+
+        Dynamic arrays / pointer ranges via the special group : {(Type) ptr_var, count} where ptr_var is ptr or ptr$, it has type Type, advancing by sizeof(Type) for count iterations (else runs when count == 0):
+        Fragment kodu
+
+        : {(int) heap_buf, 10}
+        foreach {
+            : it
+            "\n"
+            stdout()
+        } else {
+            : "Empty range\n"
+            stdout()
+        }
+
+4. End-to-End Verification
+
+After implementing the compiler:
+
+    Build ./osimc using make.
+
+    Create at least 5 .osim test programs in tests/:
+
+        hello.osim — multi-line string concatenation under : and stdout().
+
+        functions.osim — symbol function overloading, return, got chaining, and include.
+
+        structs_and_ro.osim — struct layout/initialization/. field access, ro constants (including deferred single-assignment), enum, named groups, and map.
+
+        heap_memory.osim — sizeof(), alloc$(), free$(), Zone 2 ptr$ read/write via ->, pointer arithmetic (+=, -=), and block reuse/splitting.
+
+        control_flow.osim — if/elif/else, switch/else, while/for/foreach (testing groups, static arrays, strings, and {(Type) ptr$, count}) with compound assignments (+=, -=, *=, /=, %=), break, continue, and 0-iteration else blocks, plus an asm block.
+
+    Compile every test with ./osimc, execute the resulting ELF64 binaries on Linux, and verify that all of them exit with status 0 and produce the expected output. Also verify that writing to an initialized ro variable or passing a Zone 1 ptr to free$() fails cleanly at compile time.

@@ -1,0 +1,7 @@
+symbol triple {
+    : int x
+    int triple() {
+        : x * 3
+        return
+    }
+}

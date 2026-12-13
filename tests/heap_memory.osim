@@ -1,0 +1,95 @@
+: long
+sizeof()
+long+ lsize = got
+: "long size="
+stdout()
+: lsize
+stdout()
+: "\n"
+stdout()
+
+: 40
+alloc$()
+ptr$ mem = got
+: mem == (ptr$) 0
+if {
+    : "alloc failed\n"
+    stdout()
+}
+
+ptr q = (ptr) mem
+->q = (int) 100
+q += 4
+->q = (int) 200
+q += 4
+->q = (int) 300
+
+: {(int) mem, 3}
+foreach {
+    : it
+    : " "
+    stdout()
+}
+: "\n"
+stdout()
+
+int r1 = ->mem
+mem += 4
+int r2 = ->mem
+mem -= 4
+: r1
+stdout()
+: " "
+stdout()
+: r2
+stdout()
+: "\n"
+stdout()
+
+: 64
+alloc$()
+ptr$ a = got
+: 64
+alloc$()
+ptr$ b = got
+: a
+free$()
+: 32
+alloc$()
+ptr$ c = got
+: c == a
+if {
+    : "split-ok\n"
+    stdout()
+} else {
+    : "split-bad\n"
+    stdout()
+}
+: c
+free$()
+: b
+free$()
+: 120
+alloc$()
+ptr$ d = got
+: d == a
+if {
+    : "coalesce-ok\n"
+    stdout()
+} else {
+    : "coalesce-bad\n"
+    stdout()
+}
+: d
+free$()
+: mem
+free$()
+
+: {(int) 0, 0}
+foreach {
+    : "bad\n"
+    stdout()
+} else {
+    : "empty-range\n"
+    stdout()
+}

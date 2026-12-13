@@ -1,0 +1,3 @@
+struct P { int a }
+ro P q = {2}
+q.a = 3

@@ -1,0 +1,231 @@
+================================================================
+SPECYFIKACJA JĘZYKA OSIM (v1.11 — OS + SIMPLE)
+Rozszerzenie plików: .osim
+================================================================
+
+1. MODEL WYKONANIA, PLIKI I SKŁADNIA OGÓLNA
+- Pliki źródłowe zapisujemy z rozszerzeniem `.osim`.
+- Plik analizowany i wykonywany jest liniowo od góry do dołu.
+- Zasada jednej operacji na linię.
+- Komentarze rozpoczynają się znakiem `#` i trwają do końca linii.
+- Dołączanie innych plików odbywa się za pomocą argumentu `:` i słowa
+  kluczowego `include` (obsługuje sklejanie ścieżek oraz wiele plików naraz):
+    : "vga.osim"
+    include
+- Nawiasy klamrowe `{ ... }` oznaczają GRUPĘ (wartości, instrukcji,
+  pól struktury, definicji funkcji, wariantów switch/enum/map lub
+  rozkazów asemblera). Znaczenie grupy zależy od kontekstu.
+
+2. TYPY DANYCH, STAŁE `ro`, MODEL PAMIĘCI I WSKAŹNIKI
+Pamięć programu dzieli się na dwie strefy:
+- Strefa 1 (statyczna + stos LIFO): zmienne globalne alokowane liniowo
+  w kolejności deklaracji oraz zmienne lokalne funkcji zwalniane przy `return`.
+- Strefa 2 (sterta dynamiczna): pamięć przydzielana ręcznie przez `alloc$()`,
+  wymagająca zwolnienia przez `free$()`. Elementy powiązane ze Strefą 2
+  oznaczamy sufiksem `$`.
+
+Typy podstawowe (sufiks `+` przy całkowitych oznacza unsigned):
+  void    - brak wartości (0 bajtów, stosowane jako typ zwracany funkcji)
+  byte    - 1 bajt  (signed: -128..127 | byte+ unsigned: 0..255)
+  short   - 2 bajty (signed | short+ unsigned)
+  int     - 4 bajty (signed | int+ unsigned)
+  long    - 8 bajtów (signed | long+ unsigned)
+  ultra   - 16 bajtów (signed | ultra+ unsigned)
+  float   - 4 bajty (zmiennoprzecinkowa)
+  double  - 8 bajtów (zmiennoprzecinkowa)
+  char    - 1 bajt  (znak ASCII)
+  bool    - 1 bajt  (true / false)
+  bits    - dynamiczny strumień bitów (np. `1000101`)
+  ptr     - adres w Strefie 1 lub adres sprzętowy (8 B na x86_64)
+  ptr$    - adres dynamiczny w Strefie 2 (8 B; wymaga zwolnienia przez `free$()`)
+  string  - wskaźnik `ptr` na ciąg znaków zakończony `\0` (Strefa 1)
+  string$ - wskaźnik `ptr$` na ciąg znaków zakończony `\0` (Strefa 2)
+  enum    - typ wyliczeniowy o rozmiarze 4 bajtów (jak `int`)
+
+Stałe jednokrotnego zapisu (`ro` — read-only):
+- Modyfikator `ro` przed typem oznacza wartość tylko do odczytu.
+- Można ją zainicjalizować od razu przy deklaracji (jeśli podano literał,
+  kompilator umieszcza ją w sekcji `.rodata`) lub zadeklarować bez wartości
+  i przypisać dokładnie raz w późniejszym kodzie.
+- Każda próba ponownego zapisu do zainicjalizowanej zmiennej `ro` kończy się
+  błędem kompilacji:
+    ro double PI = 3.14159
+    ro ptr adres_vga
+    adres_vga = (ptr) 0xB8000     # pierwsze przypisanie — dozwolone
+    # adres_vga = (ptr) 0x0       # BŁĄD KOMPILACJI
+
+Tablice o stałym rozmiarze, wskaźniki i rzutowanie:
+  byte+ bufor[512]          # rezerwuje 512 bajtów z rzędu w pamięci
+  bufor[0] = (byte+) 0xFF   # zapis pod konkretny indeks (od 0)
+  byte+ x = bufor[0]        # odczyt elementu spod indeksu
+  ptr poczatek = @bufor     # pobranie adresu (zawsze zwraca `ptr` Strefy 1)
+  int kopia = ->poczatek    # dereferencja: odczyt lub zapis pod adresem
+  (typ) wyrażenie           # jawne rzutowanie typu i rozmiaru operacji
+
+3. LITERAŁY, GRUPY, STRUCT, ENUM I MAP
+Literały podstawowe:
+- 30        -> domyślnie short (2 bajty)
+- 3.14      -> domyślnie float (4 bajty)
+- 'a'       -> char (1 bajt)
+- "tekst"   -> string (zakończony \0)
+- `10110`   -> bits
+
+Grupy anonimowe i nazwane:
+- {30, 3.14} -> anonimowa grupa literałów ({30} ewaluuje się do 30).
+- Nazwaną grupę deklarujemy podając identyfikator przed `{`:
+    grupka {"Moja grupa", 30, 3.14}
+    short liczba = grupka[1]    # 30
+
+Struktury danych (`struct`):
+Definiują ciągły układ pól w pamięci (bez metod); inicjalizowane grupą `{}`:
+  struct Proces {
+      int pid
+      ptr stos
+      byte+ stan
+  }
+  Proces p1 = {1, (ptr) 0x90000, (byte+) 1}
+  p1.pid = 2
+
+Typ wyliczeniowy (`enum`):
+Identyfikatorom przypisywane są kolejne liczby od 0 lub nadpisane przez `->`:
+  enum Stany_Gry {
+      POCZATEK,             # 0
+      LADOWANIE -> 3,       # 3
+      KONIEC                # 4
+  }
+
+Słownik / mapa (`map`):
+  : {int+, {string, Stany_Gry}}
+  map Ktory_Potwor {
+      0 -> {"Zwykły pachołek", POCZATEK},
+      2 -> {"Boss", KONIEC}
+  }
+  string nazwa = Ktory_Potwor[2][0]
+
+4. FUNKCJE WBUDOWANE, WYWOŁYWANIE I SYMBOL `got`
+Argumenty poprzedzamy dwukropkiem `:` przed wywołaniem funkcji.
+Sąsiadujące literały string pod jednym `:` są automatycznie łączone.
+Instrukcja `return` zapisuje wynik i jego typ w wbudowanym symbolu `got`.
+
+Funkcje wbudowane w język:
+- `stdout()` — wypisuje argument (`string`, `string$`, `char` lub liczbę)
+               na standardowe wyjście.
+- `sizeof()` — przyjmuje nazwę typu lub zmiennej przez `:` i zwraca
+               rozmiar w bajtach jako `long+` w symbolu `got`.
+- `alloc$()` — przyjmuje liczbę bajtów (`long+`) przez `:` i przydziela
+               blok w Strefie 2, zwracając `ptr$` w symbolu `got`
+               (lub `(ptr$) 0` przy braku pamięci).
+- `free$()`  — przyjmuje wskaźnik `ptr$` (lub `string$`) przez `:` i zwalnia
+               przydzielony blok w Strefie 2 (zwraca `void`).
+
+Przykład użycia `sizeof()`, `alloc$()` i `free$()`:
+  : Proces
+  sizeof()
+  : got
+  alloc$()
+  ptr$ dynamiczny_proces = got
+
+  : dynamiczny_proces
+  free$()
+
+5. DEFINIOWANIE WŁASNYCH FUNKCJI (SYMBOLE)
+Funkcje deklaruje się jako grupy przeciążeń pod nazwą `symbol`:
+  symbol dodaj {
+      : int a
+      : int b
+      int dodaj() {
+          : a + b
+          return
+      },
+      : float a
+      : float b
+      float dodaj() {
+          : a + b
+          return
+      }
+  }
+
+6. WSTAWKI ASEMBLEROWE (ASM)
+Bezpośrednie instrukcje CPU przepisywane wprost do wynikowego pliku `.asm`:
+  asm {
+      "cli"
+      "in al, 0x60"
+      "hlt"
+  }
+
+7. OPERATORY
+- Przyisania:   +=  -=  *=  /=  %=
+- Matematyczne: +  -  *  /  %
+- Porównania:   ==  !=  <  >  <=  >=
+- Logiczne:     &&  ||  !
+- Bitowe:       &  |  ^  ~  <<  >>
+- Pamięć, typ:  @     (pobranie adresu — zwraca `ptr` Strefy 1)
+  i dostęp      ->    (dereferencja pamięci; przypisanie w enum;
+                       powiązanie w map i switch)
+                []    (odczyt/zapis elementu tablicy, mapy lub grupy)
+                .     (dostęp do pola struktury `struct`)
+                (typ) (rzutowanie typu / rozmiaru operacji)
+
+8. INSTRUKCJE STERUJĄCE
+Warunki (`if` / `elif` / `else`):
+  : a > 10
+  if {
+      : "Większe niż 10\n"
+      stdout()
+  }
+  : a == 10
+  elif {
+      : "Równe 10\n"
+      stdout()
+  }
+  else {
+      : "Mniejsze niż 10\n"
+      stdout()
+  }
+
+Wybór wielokrotny (`switch` / `else`):
+  : aktualny_stan
+  switch {
+      POCZATEK -> {
+          laduj_menu()
+      },
+      KONIEC -> {
+          zakoncz_gre()
+      }
+  } else {
+      : "Błąd!\n"
+      stdout()
+  }
+
+Pętle (`while` / `for` / `foreach`) z obsługą `break`, `continue` oraz
+opcjonalnym blokiem `else` (wykonywanym TYLKO przy 0 iteracji pętli):
+  : licznik < 10
+  while {
+      licznik = licznik + 1
+  } else {
+      : "Pętla wykonała 0 iteracji\n"
+      stdout()
+  }
+
+  : {int i = 0, i < 10, i = i + 1}
+  for {
+      # ciało pętli
+  } else {
+      # wykona się przy 0 iteracji
+  }
+
+Pętla `foreach` (aktualny element dostępny jako tylko do odczytu `it`):
+- obsługuje grupy (`: grupka`),
+- tablice o znanym rozmiarze (`: tablica` dla `T tablica[N]`),
+- napisy zakończone `\0` (`: napis` dla `string` oraz `string$`, `it` to `char`),
+- tablice dynamiczne / zakresy wskaźników przez grupę `{(Typ) wskaznik, ilosc}`:
+
+  : {(int) bufor_ptr, 10}
+  foreach {
+      : it
+      "\n"
+      stdout()
+  } else {
+      : "Brak elementów\n"
+      stdout()
+  }
