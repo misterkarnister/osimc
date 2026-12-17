@@ -347,6 +347,20 @@ static void gen_stdout(CG *cg, Expr *arg) {
 }
 
 static Type gen_call(CG *cg, Expr *e) {
+    if (e->resolved) {
+        Func *f = e->resolved;
+        if (e->nargs != f->nparams) fail(cg, e->line, "argument count mismatch for '%s'", e->name);
+        for (int i = 0; i < e->nargs; i++) {
+            gen_expr(cg, e->args[i]);
+            convert_value(cg, e->args[i]->type, f->params[i]);
+            if (is_float_type(f->params[i])) emit(cg, "    movq rax, xmm0");
+            emit(cg, "    push rax");
+        }
+        emit(cg, "    call %s", f->label);
+        if (e->nargs > 0) emit(cg, "    add rsp, %d", e->nargs * 8);
+        if (f->ret.kind != TY_VOID) emit_store_got(cg, f->ret);
+        return e->type;
+    }
     if (!strcmp(e->name, "stdout")) {
         for (int i = 0; i < e->nargs; i++) gen_stdout(cg, e->args[i]);
         return e->type;
@@ -373,18 +387,7 @@ static Type gen_call(CG *cg, Expr *e) {
         emit(cg, "    call __free");
         return e->type;
     }
-    Func *f = e->resolved;
-    if (!f) fail(cg, e->line, "unresolved call '%s'", e->name);
-    if (e->nargs != f->nparams) fail(cg, e->line, "argument count mismatch for '%s'", e->name);
-    for (int i = 0; i < e->nargs; i++) {
-        gen_expr(cg, e->args[i]);
-        convert_value(cg, e->args[i]->type, f->params[i]);
-        if (is_float_type(f->params[i])) emit(cg, "    movq rax, xmm0");
-        emit(cg, "    push rax");
-    }
-    emit(cg, "    call %s", f->label);
-    if (e->nargs > 0) emit(cg, "    add rsp, %d", e->nargs * 8);
-    if (f->ret.kind != TY_VOID) emit_store_got(cg, f->ret);
+    fail(cg, e->line, "unresolved call '%s'", e->name);
     return e->type;
 }
 
@@ -1352,11 +1355,18 @@ static void emit_function(CG *cg, Symtab *s, Func *f) {
     for (int i = 0; i < f->nparams; i++) {
         int slot = 16 + (f->nparams - 1 - i) * 8;
         Var *lv = f->locals[i];
-        emit(cg, "    mov rax, qword [rbp+%d]", slot);
-        if (is_float_type(f->params[i])) emit(cg, "    movq xmm0, rax");
-        char mem[64];
-        snprintf(mem, sizeof(mem), "[rbp-%d]", lv->offset);
-        emit_store_mem(cg, f->params[i], mem);
+        if (f->params[i].kind == TY_STRUCT) {
+            emit(cg, "    mov rsi, qword [rbp+%d]", slot);
+            emit(cg, "    lea rdi, [rbp-%d]", lv->offset);
+            emit(cg, "    mov rcx, %d", type_size(f->params[i]));
+            emit(cg, "    rep movsb");
+        } else {
+            emit(cg, "    mov rax, qword [rbp+%d]", slot);
+            if (is_float_type(f->params[i])) emit(cg, "    movq xmm0, rax");
+            char mem[64];
+            snprintf(mem, sizeof(mem), "[rbp-%d]", lv->offset);
+            emit_store_mem(cg, f->params[i], mem);
+        }
     }
     Func *save_func = cg->func;
     const char *save_end = cg->end_label;

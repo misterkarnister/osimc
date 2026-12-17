@@ -127,6 +127,10 @@ Funkcje wbudowane w język:
                (lub `(ptr$) 0` przy braku pamięci).
 - `free$()`  — przyjmuje wskaźnik `ptr$` (lub `string$`) przez `:` i zwalnia
                przydzielony blok w Strefie 2 (zwraca `void`).
+- Funkcje te można rozszerzać własnymi przeciążeniami w blokach `symbol`.
+  Gdy istnieje pasująca sygnatura, wywoływane jest własne przeciążenie;
+  w przeciwnym razie używane jest wbudowane działanie. Dla `sizeof()`
+  przekazanie nazwy typu nadal korzysta z wbudowanej obsługi.
 
 Przykład użycia `sizeof()`, `alloc$()` i `free$()`:
   : Proces
@@ -163,8 +167,9 @@ Zasady otwartych zbiorów przeciążeń:
   liście typów argumentów są błędem kompilacji (niezależnie od typu zwracanego);
   kompilator wskazuje plik oraz numer linii obu definicji.
 - Brak kolizji z innymi nazwami: łączenie dotyczy wyłącznie bloków `symbol`.
-  Ponowna deklaracja nazwy istniejącej jako zmienna, `struct`, `enum`, `map`
-  lub funkcja wbudowana (`stdout`, `sizeof`, `alloc$`, `free$`) jest błędem.
+  Ponowna deklaracja nazwy istniejącej jako zmienna, `struct`, `enum`, grupa
+  lub `map` jest błędem. Nazwy funkcji wbudowanych (`stdout`, `sizeof`,
+  `alloc$`, `free$`) można rozszerzać nowymi, niekolidującymi sygnaturami.
 - Widoczność liniowa: wariant dopisany w innym pliku staje się dostępny
   dopiero od miejsca wykonania `include` dla tego pliku.
 

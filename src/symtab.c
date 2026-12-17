@@ -641,9 +641,6 @@ static int builtin_symbol_name(const char *name) {
 }
 
 static void symbol_name_collision(Symtab *s, const char *name, int line) {
-    if (builtin_symbol_name(name)) {
-        sem_error(line, "symbol name '%s' collides with built-in function", name);
-    }
     if (sym_find_var(s, name) || sym_find_group(s, name) ||
         sym_find_map(s, name) || sym_find_struct(s, name) ||
         is_enum_type(s, name)) {
@@ -919,7 +916,7 @@ static int conversion_score(Type a, Type b, int *score) {
     return 0;
 }
 
-static Func *find_overload(Symtab *s, const char *name, Expr **args, int nargs, int line) {
+static Func *find_overload_match(Symtab *s, const char *name, Expr **args, int nargs) {
     Func *best = NULL;
     int best_score = 1 << 30;
     for (int i = 0; i < s->nfuncs; i++) {
@@ -945,6 +942,11 @@ static Func *find_overload(Symtab *s, const char *name, Expr **args, int nargs, 
             best = f;
         }
     }
+    return best;
+}
+
+static Func *find_overload(Symtab *s, const char *name, Expr **args, int nargs, int line) {
+    Func *best = find_overload_match(s, name, args, nargs);
     if (!best) sem_error(line, "no matching overload for '%s'", name);
     return best;
 }
@@ -1106,6 +1108,29 @@ static Type resolve_expr(Symtab *s, Expr *e) {
             return e->type;
         }
         case EX_CALL: {
+            int builtin = builtin_symbol_name(e->name);
+            int sizeof_type_name = 0;
+            if (!strcmp(e->name, "sizeof") && e->nargs > 0 &&
+                e->args[0]->kind == EX_IDENT) {
+                Type arg_type;
+                sizeof_type_name =
+                    !sym_find_var(s, e->args[0]->name) &&
+                    (type_from_type_name(s, e->args[0]->name, &arg_type) ||
+                     is_enum_type(s, e->args[0]->name));
+            }
+            if (!sizeof_type_name) {
+                for (int i = 0; i < e->nargs; i++) resolve_expr(s, e->args[i]);
+            }
+            if (builtin && !sizeof_type_name) {
+                Func *f = find_overload_match(s, e->name, e->args, e->nargs);
+                if (f) {
+                    e->resolved = f;
+                    e->type = f->ret;
+                    resolve_type(s, &e->type);
+                    s->got_type = e->type;
+                    return e->type;
+                }
+            }
             if (!strcmp(e->name, "sizeof")) {
                 if (e->nargs < 1) sem_error(e->line, "sizeof requires an argument via ':'");
                 Expr *arg = e->args[0];
@@ -1136,7 +1161,6 @@ static Type resolve_expr(Symtab *s, Expr *e) {
                 return e->type;
             }
             if (!strcmp(e->name, "alloc$")) {
-                for (int i = 0; i < e->nargs; i++) resolve_expr(s, e->args[i]);
                 if (e->nargs < 1) sem_error(e->line, "alloc$ requires a size via ':'");
                 e->type.kind = TY_PTR;
                 e->type.is_zone2 = 1;
@@ -1146,7 +1170,6 @@ static Type resolve_expr(Symtab *s, Expr *e) {
                 return e->type;
             }
             if (!strcmp(e->name, "free$")) {
-                for (int i = 0; i < e->nargs; i++) resolve_expr(s, e->args[i]);
                 if (e->nargs < 1) sem_error(e->line, "free$ requires a Zone 2 pointer via ':'");
                 Type at = e->args[0]->type;
                 resolve_type(s, &at);
@@ -1159,7 +1182,6 @@ static Type resolve_expr(Symtab *s, Expr *e) {
                 s->got_type = e->type;
                 return e->type;
             }
-            for (int i = 0; i < e->nargs; i++) resolve_expr(s, e->args[i]);
             if (!strcmp(e->name, "stdout")) {
                 e->resolved = NULL;
                 e->type.kind = TY_VOID;

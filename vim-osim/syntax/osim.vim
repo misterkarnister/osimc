@@ -7,15 +7,17 @@ syn keyword osimTodo contained TODO FIXME NOTE XXX
 syn match osimComment "#.*$" contains=osimTodo
 
 " Słowa kluczowe sterujące i strukturalne
-syn keyword osimKeyword symbol return if elif else while for foreach switch enum map asm include break continue
+syn keyword osimKeyword symbol struct ro return if elif else while for foreach switch enum map asm include break continue
 
 " Wbudowane symbole specjalne i wartości logiczne
 syn keyword osimBuiltin got it
+syn match osimBuiltin "\v<(alloc\$|free\$)>"
 syn keyword osimBoolean true false
 
 " Typy danych (z obsługą modyfikatora unsigned '+', np. byte+, int+)
 syn keyword osimType void byte short int long ultra float double char bool bits ptr string enum
 syn match osimType "\v<(byte|short|int|long|ultra)\+"
+syn match osimType "\v<(ptr|string)\$>"
 
 " Literały: string, char, strumień bitów (`10110`)
 syn region osimString start=+"+ skip=+\\\\\|\\"+ end=+"+
@@ -32,7 +34,7 @@ syn match osimFunction "\v<[a-zA-Z_][a-zA-Z0-9_]*>\ze\s*\("
 syn match osimSymbolName "\v<symbol>\s+\zs<[a-zA-Z_][a-zA-Z0-9_]*>"
 
 " Operatory (w tym specyficzne dla OSIM: ':', '@', '->')
-syn match osimOperator "\v(\-\>|\@|\:|<<|>>|==|!=|<=|>=|&&|\|\||[+\-*/%=<>!&|^~])"
+syn match osimOperator "->\|@\|:\|<<\|>>\|==\|!=\|<=\|>=\|&&\|||\|[+*/%=<>!&|^~+-]"
 
 " Mapowanie na standardowe grupy kolorów Vima
 hi def link osimComment    Comment

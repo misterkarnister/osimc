@@ -1,0 +1,29 @@
+struct Vec2i {
+    int x,
+    int y
+}
+
+symbol stdout {
+    : Vec2i vec
+    void stdout() {
+        : "{"
+        stdout()
+        : vec.x
+        stdout()
+        : ", "
+        stdout()
+        : vec.y
+        stdout()
+        : "}"
+        stdout()
+        : "\n"
+        stdout()
+    }
+}
+
+Vec2i point = {3, 5}
+: point
+stdout()
+
+: "builtin stdout still works\n"
+stdout()

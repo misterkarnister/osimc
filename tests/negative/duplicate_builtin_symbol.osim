@@ -1,0 +1,9 @@
+symbol stdout {
+    : int value
+    void stdout() {}
+}
+
+symbol stdout {
+    : int other
+    void stdout() {}
+}
