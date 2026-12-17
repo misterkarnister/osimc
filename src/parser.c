@@ -1,3 +1,4 @@
+#define _XOPEN_SOURCE 700
 #include "parser.h"
 
 #include <ctype.h>
@@ -63,6 +64,31 @@ static TypeKind type_keyword_kind(const char *s);
 static char **g_type_names;
 static int g_ntypes;
 static int g_captypes;
+static char **g_included_paths;
+static int g_nincluded_paths;
+static int g_capincluded_paths;
+
+static char *normalize_path(const char *path) {
+    char resolved[4096];
+    if (realpath(path, resolved)) return xstrdup(resolved);
+    return xstrdup(path);
+}
+
+static int include_was_seen(const char *path) {
+    for (int i = 0; i < g_nincluded_paths; i++) {
+        if (!strcmp(g_included_paths[i], path)) return 1;
+    }
+    if (g_nincluded_paths == g_capincluded_paths) {
+        g_capincluded_paths = g_capincluded_paths ? g_capincluded_paths * 2 : 8;
+        g_included_paths = realloc(g_included_paths, sizeof(char *) * (size_t)g_capincluded_paths);
+        if (!g_included_paths) {
+            fprintf(stderr, "out of memory\n");
+            exit(1);
+        }
+    }
+    g_included_paths[g_nincluded_paths++] = xstrdup(path);
+    return 0;
+}
 
 static void register_type_name(const char *name) {
     for (int i = 0; i < g_ntypes; i++) {
@@ -908,6 +934,7 @@ static Stmt *parse_symbol(Parser *p) {
         pskip_nl(p);
         while (paccept(p, TK_COMMA)) pskip_nl(p);
         if (pcheck(p, TK_RBRACE) || pcheck(p, TK_EOF)) break;
+        int variant_line = p->cur.line;
         Type *params = NULL;
         char **param_names = NULL;
         int nparams = 0, pcap = 0;
@@ -936,6 +963,8 @@ static Stmt *parse_symbol(Parser *p) {
         Stmt *body_stmt = parse_block(p);
         Func *f = xcalloc(1, sizeof(Func));
         f->name = fname;
+        f->line = variant_line;
+        f->filename = xstrdup(p->filename);
         f->ret = ret;
         f->params = params;
         f->param_names = param_names;
@@ -1155,7 +1184,13 @@ static void parse_include(Parser *p, Block *blk) {
     for (int i = 0; i < p->npending; i++) {
         Expr *e = p->pending[i];
         if (e->kind != EX_STRING) die(p->filename, line, "include path must be a string");
-        char *path = join_path(p->dir, e->sval);
+        char *joined = join_path(p->dir, e->sval);
+        char *path = normalize_path(joined);
+        free(joined);
+        if (include_was_seen(path)) {
+            free(path);
+            continue;
+        }
         char *src = read_file(path);
         Block *sub = parse_source(src, path, p->depth + 1);
         for (int j = 0; j < sub->n; j++) block_add(blk, sub->stmts[j]);
@@ -1244,6 +1279,11 @@ static Stmt *parse_statement(Parser *p, Block *blk) {
 
 Block *parse_source(const char *source, const char *filename, int depth) {
     Parser p;
+    if (depth == 0) {
+        char *root = normalize_path(filename);
+        include_was_seen(root);
+        free(root);
+    }
     pinit(&p, source, filename, depth);
     Block *b = block_new();
     for (;;) {

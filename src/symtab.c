@@ -224,6 +224,24 @@ static void add_string(Symtab *s, Expr *e) {
     e->str_id = id;
 }
 
+static int type_signature_equal(Type a, Type b) {
+    if (a.kind != b.kind || a.is_unsigned != b.is_unsigned ||
+        a.is_zone2 != b.is_zone2) return 0;
+    if (a.kind == TY_STRUCT) {
+        if (a.sdef && b.sdef) return a.sdef == b.sdef;
+        return a.name && b.name && !strcmp(a.name, b.name);
+    }
+    return 1;
+}
+
+static int symbol_signature_equal(Func *a, Func *b) {
+    if (a->nparams != b->nparams) return 0;
+    for (int i = 0; i < a->nparams; i++) {
+        if (!type_signature_equal(a->params[i], b->params[i])) return 0;
+    }
+    return 1;
+}
+
 Var *sym_find_var(Symtab *s, const char *name) {
     if (s->current_func) {
         Func *f = s->current_func;
@@ -617,6 +635,22 @@ static void mark_const_var(Symtab *s, Var *v, Expr *init) {
     if (const_eval(s, init, &cv)) apply_var_const(v, &cv);
 }
 
+static int builtin_symbol_name(const char *name) {
+    return !strcmp(name, "stdout") || !strcmp(name, "sizeof") ||
+           !strcmp(name, "alloc$") || !strcmp(name, "free$");
+}
+
+static void symbol_name_collision(Symtab *s, const char *name, int line) {
+    if (builtin_symbol_name(name)) {
+        sem_error(line, "symbol name '%s' collides with built-in function", name);
+    }
+    if (sym_find_var(s, name) || sym_find_group(s, name) ||
+        sym_find_map(s, name) || sym_find_struct(s, name) ||
+        is_enum_type(s, name)) {
+        sem_error(line, "symbol name '%s' collides with variable, struct, enum, map, or group", name);
+    }
+}
+
 static void collect_var(Symtab *s, Stmt *st) {
     long long arr = 0;
     if (st->array_size && !const_eval_int(s, st->array_size, &arr)) {
@@ -709,8 +743,22 @@ static void collect_block(Symtab *s, Block *b) {
                 break;
             }
             case ST_SYMBOL:
+                symbol_name_collision(s, st->name, st->line);
                 for (int j = 0; j < st->func_n; j++) {
                     Func *f = st->funcs[j];
+                    for (int k = 0; k < s->nfuncs; k++) {
+                        Func *old = s->funcs[k];
+                        if (!strcmp(old->name, f->name) &&
+                            symbol_signature_equal(old, f)) {
+                            fprintf(stderr, "%s:%d: error: duplicate signature for symbol '%s'",
+                                    f->filename ? f->filename : "source", f->line, f->name);
+                            if (old->filename) {
+                                fprintf(stderr, " (first defined at %s:%d)", old->filename, old->line);
+                            }
+                            fprintf(stderr, "\n");
+                            exit(1);
+                        }
+                    }
                     f->id = s->next_func_id++;
                     char buf[64];
                     snprintf(buf, sizeof(buf), "fn_%d", f->id);
@@ -1464,8 +1512,139 @@ static void resolve_named_groups(Symtab *s) {
     }
 }
 
+static void mark_expr(Symtab *s, Expr *e);
+
+static void mark_block(Symtab *s, Block *b) {
+    if (!b) return;
+    for (int i = 0; i < b->n; i++) {
+        Stmt *st = b->stmts[i];
+        switch (st->kind) {
+            case ST_VARDECL:
+                mark_expr(s, st->init);
+                mark_expr(s, st->array_size);
+                break;
+            case ST_ASSIGN:
+                mark_expr(s, st->target);
+                mark_expr(s, st->value);
+                break;
+            case ST_EXPR:
+                mark_expr(s, st->expr);
+                break;
+            case ST_IF:
+                mark_expr(s, st->cond);
+                mark_block(s, st->then_block);
+                for (int j = 0; j < st->elif_n; j++) {
+                    mark_expr(s, st->elif_conds[j]);
+                    mark_block(s, st->elif_blocks[j]);
+                }
+                mark_block(s, st->else_block);
+                break;
+            case ST_SWITCH:
+                mark_expr(s, st->expr);
+                for (int j = 0; j < st->case_n; j++) {
+                    mark_expr(s, st->case_vals[j]);
+                    mark_block(s, st->case_blocks[j]);
+                }
+                mark_block(s, st->else_block);
+                break;
+            case ST_WHILE:
+                mark_expr(s, st->cond);
+                mark_block(s, st->body);
+                mark_block(s, st->else_block);
+                break;
+            case ST_FOR:
+                if (st->for_init) {
+                    if (st->for_init->kind == ST_VARDECL) mark_expr(s, st->for_init->init);
+                    else mark_expr(s, st->for_init->expr);
+                }
+                mark_expr(s, st->cond);
+                if (st->for_step) {
+                    if (st->for_step->kind == ST_ASSIGN) {
+                        mark_expr(s, st->for_step->target);
+                        mark_expr(s, st->for_step->value);
+                    } else mark_expr(s, st->for_step->expr);
+                }
+                mark_block(s, st->body);
+                mark_block(s, st->else_block);
+                break;
+            case ST_FOREACH:
+                mark_expr(s, st->collection);
+                mark_expr(s, st->range_ptr);
+                mark_expr(s, st->range_count);
+                mark_block(s, st->body);
+                mark_block(s, st->else_block);
+                break;
+            case ST_RETURN:
+                mark_expr(s, st->value);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+static void mark_expr(Symtab *s, Expr *e) {
+    if (!e) return;
+    switch (e->kind) {
+        case EX_STRING:
+            if (e->str_id >= 0 && e->str_id < s->nstrings) s->strings[e->str_id].is_used = 1;
+            break;
+        case EX_IDENT: {
+            Var *v = sym_find_var(s, e->name);
+            if (v) v->is_used = 1;
+            StructDef *sd = sym_find_struct(s, e->name);
+            if (sd) sd->is_used = 1;
+            Group *g = sym_find_group(s, e->name);
+            if (g) g->is_used = 1;
+            Map *m = sym_find_map(s, e->name);
+            if (m) m->is_used = 1;
+            for (EnumConst *ec = s->enums; ec; ec = ec->next) {
+                if (!strcmp(ec->name, e->name)) ec->is_used = 1;
+            }
+            break;
+        }
+        case EX_BINARY:
+            mark_expr(s, e->left);
+            mark_expr(s, e->right);
+            break;
+        case EX_UNARY:
+        case EX_CAST:
+        case EX_ADDR:
+        case EX_DEREF:
+            mark_expr(s, e->inner);
+            break;
+        case EX_INDEX:
+            mark_expr(s, e->base);
+            mark_expr(s, e->index);
+            mark_expr(s, lookup_expr(s, e));
+            break;
+        case EX_FIELD:
+            mark_expr(s, e->base);
+            if (e->field_struct) e->field_struct->is_used = 1;
+            break;
+        case EX_CALL:
+            for (int i = 0; i < e->nargs; i++) mark_expr(s, e->args[i]);
+            if (e->resolved) {
+                e->resolved->is_used = 1;
+                mark_block(s, e->resolved->body);
+            }
+            break;
+        case EX_GROUP:
+        case EX_BLOCK:
+            mark_block(s, e->items);
+            break;
+        default:
+            break;
+    }
+}
+
+static void mark_used(Symtab *s, Block *top) {
+    mark_block(s, top);
+}
+
 void sem_analyze(Symtab *s, Block *top) {
     collect_block(s, top);
     resolve_named_groups(s);
     resolve_block(s, top);
+    mark_used(s, top);
 }

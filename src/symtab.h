@@ -6,6 +6,7 @@
 typedef struct EnumConst {
     char *name;
     long long value;
+    int is_used;
     struct EnumConst *next;
 } EnumConst;
 
@@ -13,6 +14,7 @@ typedef struct StringLit {
     char *data;
     size_t len;
     int id;
+    int is_used;
 } StringLit;
 
 typedef struct ConstVal {

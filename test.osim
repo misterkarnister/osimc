@@ -1,0 +1,20 @@
+symbol a {
+    :string s
+    void a() {
+        :s
+        stdout()
+    }
+}
+
+symbol a {
+    :int i
+    void a() {
+        :i
+        stdout()
+    }
+}
+
+:34
+a()
+:"twoj starty\n"
+a()

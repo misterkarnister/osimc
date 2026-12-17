@@ -1,0 +1,14 @@
+symbol dup {
+    : int a
+    int dup() {
+        : a
+        return
+    }
+}
+symbol dup {
+    : int b
+    int dup() {
+        : b
+        return
+    }
+}

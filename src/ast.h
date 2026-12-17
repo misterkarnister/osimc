@@ -158,6 +158,7 @@ struct StructDef {
     int nfields;
     int size;
     int id;
+    int is_used;
     StructDef *next;
 };
 
@@ -219,6 +220,7 @@ struct Var {
     int offset;
     int is_global;
     int id;
+    int is_used;
     Expr *init;
     int is_ro;
     int initialized;
@@ -247,6 +249,9 @@ struct Func {
     int nlocals;
     int locals_cap;
     int id;
+    int line;
+    char *filename;
+    int is_used;
     Func *next;
 };
 
@@ -254,6 +259,7 @@ struct Group {
     char *name;
     Block *items;
     int id;
+    int is_used;
     Group *next;
 };
 
@@ -264,6 +270,7 @@ struct Map {
     MapEntry *entries;
     int n;
     int id;
+    int is_used;
     Map *next;
 };
 

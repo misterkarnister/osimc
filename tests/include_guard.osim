@@ -1,0 +1,17 @@
+: "include_guard_part.osim"
+include
+: "include_guard_part.osim"
+include
+
+symbol open_value {
+    : float a
+    float open_value() {
+        : a
+        return
+    }
+}
+
+: 6
+open_value()
+: got
+stdout()

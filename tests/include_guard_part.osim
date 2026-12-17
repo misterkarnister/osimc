@@ -1,0 +1,7 @@
+symbol open_value {
+    : int a
+    int open_value() {
+        : a
+        return
+    }
+}

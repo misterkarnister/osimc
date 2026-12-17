@@ -974,6 +974,7 @@ done:
 static void gen_stmt(CG *cg, Stmt *st) {
     switch (st->kind) {
         case ST_VARDECL:
+            if (st->var && st->var->is_global && !st->var->is_used) break;
             if (st->var && st->init && !st->var->in_rodata) gen_var_store(cg, st->var, st->init);
             break;
         case ST_ASSIGN:
@@ -1032,6 +1033,7 @@ static void emit_data(CG *cg, Symtab *s) {
     emit(cg, "default rel");
     emit(cg, "section .rodata");
     for (int i = 0; i < s->nstrings; i++) {
+        if (!s->strings[i].is_used) continue;
         fprintf(cg->out, "str_%d: db ", i);
         for (size_t j = 0; j < s->strings[i].len; j++) {
             if (j) fputc(',', cg->out);
@@ -1042,6 +1044,7 @@ static void emit_data(CG *cg, Symtab *s) {
     }
     for (int i = 0; i < s->nglobals; i++) {
         Var *v = s->globals[i];
+        if (!v->is_used) continue;
         if (!v->in_rodata) continue;
         emit(cg, "align 8");
         if (v->const_is_str) {
@@ -1080,6 +1083,7 @@ static void emit_data(CG *cg, Symtab *s) {
     emit(cg, "__heap_head: resq 1");
     for (int i = 0; i < s->nglobals; i++) {
         Var *v = s->globals[i];
+        if (!v->is_used) continue;
         if (v->in_rodata) continue;
         emit(cg, "g_%d: resb %d", v->id, v->size > 0 ? v->size : 1);
     }
@@ -1400,7 +1404,9 @@ int codegen_program(Symtab *s, Block *top, const char *asm_path) {
     emit(&cg, "    syscall");
     emit(&cg, "");
 
-    for (int i = 0; i < s->nfuncs; i++) emit_function(&cg, s, s->funcs[i]);
+    for (int i = 0; i < s->nfuncs; i++) {
+        if (s->funcs[i]->is_used) emit_function(&cg, s, s->funcs[i]);
+    }
 
     emit_helpers(&cg);
 
