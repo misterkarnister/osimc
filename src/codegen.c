@@ -115,6 +115,29 @@ static void emit_store_mem(CG *cg, Type t, const char *mem) {
     else emit(cg, "    mov qword %s, rax", mem);
 }
 
+static void emit_asm_stmt(CG *cg, Stmt *st) {
+    for (int i = 0; i < st->asm_n; i++) {
+        AsmLine *ln = &st->asm_lines[i];
+        for (int j = 0; j < ln->npieces; j++) {
+            AsmPiece *p = &ln->pieces[j];
+            if (p->kind == ASM_PIECE_STR) {
+                fputs(p->text ? p->text : "", cg->out);
+            } else {
+                Var *v = sym_find_var(cg->s, p->name);
+                if (!v) fail(cg, p->line, "unknown variable '%s' in asm", p->name);
+                if (p->kind == ASM_PIECE_ADDR) {
+                    if (!v->is_global) fail(cg, p->line, "@%s is only valid for global/static variables in asm", p->name);
+                    fprintf(cg->out, "g_%d", v->id);
+                } else {
+                    if (v->is_global) fprintf(cg->out, "[g_%d]", v->id);
+                    else fprintf(cg->out, "[rbp-%d]", v->offset);
+                }
+            }
+        }
+        fputc('\n', cg->out);
+    }
+}
+
 static void emit_store_got(CG *cg, Type t) {
     emit_store_mem(cg, t, "[rel __got_val]");
 }
@@ -987,7 +1010,7 @@ static void gen_stmt(CG *cg, Stmt *st) {
             gen_expr(cg, st->expr);
             break;
         case ST_ASM:
-            for (int i = 0; i < st->asm_n; i++) emit(cg, "%s", st->asm_lines[i]);
+            emit_asm_stmt(cg, st);
             break;
         case ST_IF:
             gen_if(cg, st);

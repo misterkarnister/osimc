@@ -1,9 +1,9 @@
 ================================================================
-SPECYFIKACJA JĘZYKA OSIM (v1.11 — OS + SIMPLE)
+SPECYFIKACJA JĘZYKA OSIM (v1.13 — OS + SIMPLE)
 Rozszerzenie plików: .osim
 ================================================================
 
-1. MODEL WYKONANIA, PLIKI I SKŁADNIA OGÓLNA
+1. MODEL WYKONANIA, PLIKI, `include` I OPTYMALIZACJA
 - Pliki źródłowe zapisujemy z rozszerzeniem `.osim`.
 - Plik analizowany i wykonywany jest liniowo od góry do dołu.
 - Zasada jednej operacji na linię.
@@ -12,6 +12,15 @@ Rozszerzenie plików: .osim
   kluczowego `include` (obsługuje sklejanie ścieżek oraz wiele plików naraz):
     : "vga.osim"
     include
+- Automatyczny strażnik dołączania (include guard): kompilator zapamiętuje
+  znormalizowane ścieżki już dołączonych plików. Ponowne wywołanie `include`
+  dla tego samego pliku jest pomijane bez błędu podwójnych definicji.
+- Automatyczna eliminacja martwego kodu (`is_used`): po sparsowaniu plików
+  kompilator przechodzi po grafie wywołań (DFS), startując od kodu
+  wykonywalnego na najwyższym poziomie pliku (`_start`). Nieużywane warianty
+  funkcji (`symbol`), struktury, stałe oraz zmienne globalne nie trafiają
+  do wynikowego pliku `.asm` ani do binarki ELF64. Instrukcje wykonywalne
+  na najwyższym poziomie (w tym bloki `asm`) traktowane są zawsze jako użyte.
 - Nawiasy klamrowe `{ ... }` oznaczają GRUPĘ (wartości, instrukcji,
   pól struktury, definicji funkcji, wariantów switch/enum/map lub
   rozkazów asemblera). Znaczenie grupy zależy od kontekstu.
@@ -47,8 +56,9 @@ Stałe jednokrotnego zapisu (`ro` — read-only):
 - Można ją zainicjalizować od razu przy deklaracji (jeśli podano literał,
   kompilator umieszcza ją w sekcji `.rodata`) lub zadeklarować bez wartości
   i przypisać dokładnie raz w późniejszym kodzie.
-- Każda próba ponownego zapisu do zainicjalizowanej zmiennej `ro` kończy się
-  błędem kompilacji:
+- Każda próba ponownego zapisu do zainicjalizowanej zmiennej `ro` oraz
+  każde użycie operatorów złożonych (`+=`, `-=`, `*=`, `/=`, `%=`) kończy
+  się błędem kompilacji:
     ro double PI = 3.14159
     ro ptr adres_vga
     adres_vga = (ptr) 0xB8000     # pierwsze przypisanie — dozwolone
@@ -117,6 +127,10 @@ Funkcje wbudowane w język:
                (lub `(ptr$) 0` przy braku pamięci).
 - `free$()`  — przyjmuje wskaźnik `ptr$` (lub `string$`) przez `:` i zwalnia
                przydzielony blok w Strefie 2 (zwraca `void`).
+- Funkcje te można rozszerzać własnymi przeciążeniami w blokach `symbol`.
+  Gdy istnieje pasująca sygnatura, wywoływane jest własne przeciążenie;
+  w przeciwnym razie używane jest wbudowane działanie. Dla `sizeof()`
+  przekazanie nazwy typu nadal korzysta z wbudowanej obsługi.
 
 Przykład użycia `sizeof()`, `alloc$()` i `free$()`:
   : Proces
@@ -128,7 +142,7 @@ Przykład użycia `sizeof()`, `alloc$()` i `free$()`:
   : dynamiczny_proces
   free$()
 
-5. DEFINIOWANIE WŁASNYCH FUNKCJI (SYMBOLE)
+5. DEFINIOWANIE WŁASNYCH FUNKCJI (OTWARTE BLOKI `symbol`)
 Funkcje deklaruje się jako grupy przeciążeń pod nazwą `symbol`:
   symbol dodaj {
       : int a
@@ -145,20 +159,54 @@ Funkcje deklaruje się jako grupy przeciążeń pod nazwą `symbol`:
       }
   }
 
+Zasady otwartych zbiorów przeciążeń:
+- Wiele bloków `symbol` o tej samej nazwie może występować w jednym pliku
+  lub w różnych plikach dołączonych przez `include`. Kolejne bloki dopisują
+  nowe warianty do istniejącego zbioru przeciążeń.
+- Zakaz identycznych sygnatur: dwa warianty tego samego `symbol` o identycznej
+  liście typów argumentów są błędem kompilacji (niezależnie od typu zwracanego);
+  kompilator wskazuje plik oraz numer linii obu definicji.
+- Brak kolizji z innymi nazwami: łączenie dotyczy wyłącznie bloków `symbol`.
+  Ponowna deklaracja nazwy istniejącej jako zmienna, `struct`, `enum`, grupa
+  lub `map` jest błędem. Nazwy funkcji wbudowanych (`stdout`, `sizeof`,
+  `alloc$`, `free$`) można rozszerzać nowymi, niekolidującymi sygnaturami.
+- Widoczność liniowa: wariant dopisany w innym pliku staje się dostępny
+  dopiero od miejsca wykonania `include` dla tego pliku.
+
 6. WSTAWKI ASEMBLEROWE (ASM)
-Bezpośrednie instrukcje CPU przepisywane wprost do wynikowego pliku `.asm`:
+Wiersze wewnątrz bloku `asm { ... }` składają się z literałów string
+przepisywanych wprost do pliku `.asm` oraz opcjonalnych operandów OSIM
+oddzielonych przecinkami:
+- `var`  -> oznacza `var` jako `is_used` i wstawia operand pamięci
+            bez prefiksu rozmiaru (`[g_var]` dla zmiennej globalnej
+            lub `ro`, `[rbp - offset]` dla zmiennej lokalnej).
+- `@var` -> (tylko dla zmiennych globalnych/statycznych) oznacza `var`
+            jako `is_used` i wstawia samą etykietę (`g_var`). Użycie
+            `@var` na zmiennej lokalnej jest błędem kompilacji
+            (zamiast tego użyj `"lea rax, ", var` albo `ptr p = @var`
+            przed blokiem `asm`).
+- Przy instrukcjach bez rejestru określającego szerokość (np. zapis
+  literału, `inc`, `cmp` ze stałą) rozmiar (`byte`/`word`/`dword`/`qword`)
+  podajemy jawnie w literałach string.
+
+Przykład:
+  byte buf[64]
+  int licznik = 0
   asm {
-      "cli"
-      "in al, 0x60"
-      "hlt"
+      "mov rdi, ", @buf
+      "mov dword ", licznik, ", 1"
   }
 
 7. OPERATORY
-- Przyisania:   +=  -=  *=  /=  %=
-- Matematyczne: +  -  *  /  %
-- Porównania:   ==  !=  <  >  <=  >=
+- Przypisanie:  =   +=  -=  *=  /=  %=
+                (operatory złożone `a op= b` wykonują `a = a op b`,
+                 obliczając adres `a` jednokrotnie; niedozwolone dla `ro`;
+                 `+=` i `-=` działają również na `ptr` i `ptr$` jako
+                 przesunięcie adresu o podaną liczbę bajtów)
+- Matematyczne: +   -   *   /   %
+- Porównania:   ==  !=  <   >   <=  >=
 - Logiczne:     &&  ||  !
-- Bitowe:       &  |  ^  ~  <<  >>
+- Bitowe:       &   |   ^   ~   <<  >>
 - Pamięć, typ:  @     (pobranie adresu — zwraca `ptr` Strefy 1)
   i dostęp      ->    (dereferencja pamięci; przypisanie w enum;
                        powiązanie w map i switch)
@@ -201,13 +249,13 @@ Pętle (`while` / `for` / `foreach`) z obsługą `break`, `continue` oraz
 opcjonalnym blokiem `else` (wykonywanym TYLKO przy 0 iteracji pętli):
   : licznik < 10
   while {
-      licznik = licznik + 1
+      licznik += 1
   } else {
       : "Pętla wykonała 0 iteracji\n"
       stdout()
   }
 
-  : {int i = 0, i < 10, i = i + 1}
+  : {int i = 0, i < 10, i += 1}
   for {
       # ciało pętli
   } else {

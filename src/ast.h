@@ -61,6 +61,24 @@ typedef struct Block {
 } Block;
 
 typedef enum {
+    ASM_PIECE_STR,
+    ASM_PIECE_VAR,
+    ASM_PIECE_ADDR
+} AsmPieceKind;
+
+typedef struct AsmPiece {
+    AsmPieceKind kind;
+    char *text;
+    char *name;
+    int line;
+} AsmPiece;
+
+typedef struct AsmLine {
+    AsmPiece *pieces;
+    int npieces;
+} AsmLine;
+
+typedef enum {
     EX_INT,
     EX_FLOAT,
     EX_CHAR,
@@ -185,7 +203,7 @@ struct Stmt {
     Group *group;
     Func **funcs;
     int func_n;
-    char **asm_lines;
+    AsmLine *asm_lines;
     int asm_n;
     Expr *cond;
     Block *then_block;

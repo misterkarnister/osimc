@@ -995,23 +995,59 @@ static Stmt *parse_asm(Parser *p) {
     int line = p->cur.line;
     padvance(p);
     pexpect(p, TK_LBRACE, "{");
-    char **lines = NULL;
+    AsmLine *lines = NULL;
     int n = 0, cap = 0;
     for (;;) {
         pskip_nl(p);
         while (paccept(p, TK_COMMA)) pskip_nl(p);
         if (pcheck(p, TK_RBRACE) || pcheck(p, TK_EOF)) break;
-        Token t = pexpect(p, TK_STRING, "asm string");
-        char *u = unescape(t.start, t.len);
+        AsmPiece *pieces = NULL;
+        int np = 0, pcap = 0;
+        for (;;) {
+            AsmPiece piece;
+            memset(&piece, 0, sizeof(piece));
+            piece.line = p->cur.line;
+            if (pcheck(p, TK_STRING)) {
+                Token t = p->cur;
+                piece.kind = ASM_PIECE_STR;
+                piece.text = unescape(t.start, t.len);
+                padvance(p);
+            } else if (pcheck(p, TK_AT)) {
+                padvance(p);
+                if (p->cur.kind != TK_IDENT) die(p->filename, p->cur.line, "expected identifier after @ in asm");
+                piece.kind = ASM_PIECE_ADDR;
+                piece.name = xstrndup(p->cur.start, p->cur.len);
+                padvance(p);
+            } else if (p->cur.kind == TK_IDENT) {
+                piece.kind = ASM_PIECE_VAR;
+                piece.name = xstrndup(p->cur.start, p->cur.len);
+                padvance(p);
+            } else {
+                die(p->filename, p->cur.line, "expected asm string or identifier");
+            }
+            if (np == pcap) {
+                pcap = pcap ? pcap * 2 : 4;
+                pieces = realloc(pieces, sizeof(AsmPiece) * (size_t)pcap);
+                if (!pieces) {
+                    fprintf(stderr, "out of memory\n");
+                    exit(1);
+                }
+            }
+            pieces[np++] = piece;
+            if (!paccept(p, TK_COMMA)) break;
+            if (pcheck(p, TK_NEWLINE) || pcheck(p, TK_RBRACE) || pcheck(p, TK_EOF)) break;
+        }
         if (n == cap) {
             cap = cap ? cap * 2 : 4;
-            lines = realloc(lines, sizeof(char *) * (size_t)cap);
+            lines = realloc(lines, sizeof(AsmLine) * (size_t)cap);
             if (!lines) {
                 fprintf(stderr, "out of memory\n");
                 exit(1);
             }
         }
-        lines[n++] = u;
+        lines[n].pieces = pieces;
+        lines[n].npieces = np;
+        n++;
         pskip_nl(p);
         if (paccept(p, TK_COMMA)) continue;
     }

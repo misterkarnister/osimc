@@ -1490,6 +1490,20 @@ static void resolve_stmt(Symtab *s, Stmt *st) {
         case ST_RETURN:
             if (st->value) resolve_expr(s, st->value);
             break;
+        case ST_ASM:
+            for (int i = 0; i < st->asm_n; i++) {
+                AsmLine *ln = &st->asm_lines[i];
+                for (int j = 0; j < ln->npieces; j++) {
+                    AsmPiece *p = &ln->pieces[j];
+                    if (p->kind == ASM_PIECE_STR) continue;
+                    Var *v = sym_find_var(s, p->name);
+                    if (!v) sem_error(p->line, "unknown variable '%s' in asm", p->name);
+                    if (p->kind == ASM_PIECE_ADDR && !v->is_global) {
+                        sem_error(p->line, "@%s is only valid for global/static variables in asm (use \"lea reg, \", %s or take address before asm)", p->name, p->name);
+                    }
+                }
+            }
+            break;
         case ST_SYMBOL:
             for (int i = 0; i < st->func_n; i++) {
                 Func *f = st->funcs[i];
@@ -1598,6 +1612,17 @@ static void mark_block(Symtab *s, Block *b) {
                 break;
             case ST_RETURN:
                 mark_expr(s, st->value);
+                break;
+            case ST_ASM:
+                for (int j = 0; j < st->asm_n; j++) {
+                    AsmLine *ln = &st->asm_lines[j];
+                    for (int k = 0; k < ln->npieces; k++) {
+                        AsmPiece *p = &ln->pieces[k];
+                        if (p->kind == ASM_PIECE_STR || !p->name) continue;
+                        Var *v = sym_find_var(s, p->name);
+                        if (v) v->is_used = 1;
+                    }
+                }
                 break;
             default:
                 break;

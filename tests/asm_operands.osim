@@ -1,0 +1,31 @@
+byte+ g = 0
+asm {
+    "mov byte ", g, ", 65"
+    "mov rdi, ", @g
+    "mov byte [rdi], 66"
+}
+: g
+stdout()
+: "\n"
+stdout()
+
+symbol asm_local {
+    : int base
+    int asm_local() {
+        int v = 0
+        asm {
+            "mov eax, ", base
+            "mov dword ", v, ", eax"
+            "add dword ", v, ", 1"
+        }
+        : v
+        return
+    }
+}
+
+: 41
+asm_local()
+: got
+stdout()
+: "\n"
+stdout()

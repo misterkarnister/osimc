@@ -1,0 +1,8 @@
+symbol bad {
+    void bad() {
+        int x = 1
+        asm {
+            "mov rdi, ", @x
+        }
+    }
+}
